@@ -125,7 +125,7 @@ NIDAQHub::NIDAQHub () :
    sequenceRunning_(false),
    minVoltsOut_(0.0),
    maxVoltsOut_(5.0),
-   sampleRateHz_(10000.0),
+   sampleRateHz_(1000.0),
    aoTask_(0),
    doTask_(0),
    doHub8_(0),
@@ -699,6 +699,10 @@ void NIDAQHub::GetLCMSequence(T* buffer, std::vector<std::vector<T>> sequences) 
 */
 int NIDAQHub::StartAOSequencingTask()
 {
+   if (physicalAOChannels_.empty())
+   {
+       return DEVICE_OK;
+   }
    if (aoTask_)
    {
       int err = StopTask(aoTask_);

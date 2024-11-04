@@ -41,7 +41,6 @@ NIAnalogOutputPort::NIAnalogOutputPort(const std::string& port) :
    transitionPostExposure_(false),
    waveMode_("Sine wave"),
    sampleRate_(1000),
-   sync_(false),
    frequency_(1.0),
    amplitude_(0.0),
    offset_(0.0),
@@ -131,13 +130,6 @@ int NIAnalogOutputPort::Initialize()
    err = SetPropertyLimits("Sample Rate", 0.0, 10000);
    if (err != DEVICE_OK)
        return err;
-
-   pAct = new CPropertyAction(this, &NIAnalogOutputPort::OnSync);
-   err = CreateStringProperty("Synchronised", g_Const, false, pAct);
-   if (err != DEVICE_OK)
-       return err;
-   AddAllowedValue("Synchronised", "True");
-   AddAllowedValue("Synchronised", "False");
 
    pAct = new CPropertyAction(this, &NIAnalogOutputPort::OnWaveFrequency);
    err = CreateFloatProperty("Standard wave frequency", frequency_, false, pAct);
@@ -317,6 +309,21 @@ int NIAnalogOutputPort::StopDASequence()
    return DEVICE_OK;
 }
 
+int NIAnalogOutputPort::UpdateDASequence()
+{
+    int nierr = StopDASequence();
+    if (nierr != DEVICE_OK)
+        return nierr;
+
+    sentSequence_ = GenerateWave();
+
+    nierr = StartDASequence();
+    if (nierr != DEVICE_OK)
+        return nierr;
+
+    return DEVICE_OK;
+}
+
 
 int NIAnalogOutputPort::ClearDASequence()
 {
@@ -417,9 +424,9 @@ int NIAnalogOutputPort::OnWaveMode(MM::PropertyBase* pProp, MM::ActionType eAct)
     {
         pProp->Get(waveMode_);
 
-        if (gateOpen_ && !sequenceRunning_)
+        if (sequenceRunning_)
         {
-            int nierr = StartOnDemandTask();
+            int nierr = UpdateDASequence();
             if (nierr != DEVICE_OK)
                 return nierr;
         }
@@ -440,9 +447,9 @@ int NIAnalogOutputPort::OnSampleRate(MM::PropertyBase* pProp, MM::ActionType eAc
         pProp->Get(rate);
         sampleRate_ = rate;
 
-        if (gateOpen_ && !sequenceRunning_)
+        if (sequenceRunning_)
         {
-            int nierr = StartOnDemandTask();
+            int nierr = UpdateDASequence();
             if (nierr != DEVICE_OK)
                 return nierr;
         }
@@ -450,43 +457,6 @@ int NIAnalogOutputPort::OnSampleRate(MM::PropertyBase* pProp, MM::ActionType eAc
     return DEVICE_OK;
 }
 
-
-int NIAnalogOutputPort::OnSync(MM::PropertyBase* pProp, MM::ActionType eAct)
-{
-    if (eAct == MM::BeforeGet)
-    {
-        pProp->Set(sync_? "True" : "False");
-    }
-    else if (eAct == MM::AfterSet)
-    {
-        std::string syncStr;
-        pProp->Get(syncStr);
-        sync_ = syncStr == "True";
-        
-        int nierr = DEVICE_OK;
-        if (sync_)
-        {
-            nierr = StopTask();
-            if (nierr != DEVICE_OK)
-                return nierr;
-
-            sentSequence_ = GenerateWave();
-            nierr  = StartDASequence();
-            if (nierr != DEVICE_OK)
-                return nierr;
-        }
-        else
-        {
-            nierr = StopDASequence();
-            if (nierr != DEVICE_OK)
-                return nierr;
-            nierr = StartOnDemandTask();
-            if (nierr != DEVICE_OK)
-                return nierr;
-        }
-    }
-    return DEVICE_OK;
-}
 
 
 int NIAnalogOutputPort::OnWaveFrequency(MM::PropertyBase* pProp, MM::ActionType eAct)
@@ -501,9 +471,9 @@ int NIAnalogOutputPort::OnWaveFrequency(MM::PropertyBase* pProp, MM::ActionType 
         pProp->Get(freq);
         frequency_ = freq;
 
-        if (gateOpen_ && !sequenceRunning_)
+        if (sequenceRunning_)
         {
-            int nierr = StartOnDemandTask();
+            int nierr = UpdateDASequence();
             if (nierr != DEVICE_OK)
                 return nierr;
         }
@@ -524,9 +494,9 @@ int NIAnalogOutputPort::OnWaveAmplitude(MM::PropertyBase* pProp, MM::ActionType 
         pProp->Get(ampl);
         amplitude_ = ampl;
 
-        if (gateOpen_ && !sequenceRunning_)
+        if (sequenceRunning_)
         {
-            int nierr = StartOnDemandTask();
+            int nierr = UpdateDASequence();
             if (nierr != DEVICE_OK)
                 return nierr;
         }
@@ -546,9 +516,9 @@ int NIAnalogOutputPort::OnWaveOffset(MM::PropertyBase* pProp, MM::ActionType eAc
         double offs;
         pProp->Get(offs);
         offset_ = offs;
-        if (gateOpen_ && !sequenceRunning_)
+        if (sequenceRunning_)
         {
-            int nierr = StartOnDemandTask();
+            int nierr = UpdateDASequence();
             if (nierr != DEVICE_OK)
                 return nierr;
         }
@@ -568,9 +538,9 @@ int NIAnalogOutputPort::OnPhaseShift(MM::PropertyBase* pProp, MM::ActionType eAc
         double phase;
         pProp->Get(phase);
         phaseShift_ = phase;
-        if (gateOpen_ && !sequenceRunning_)
+        if (sequenceRunning_)
         {
-            int nierr = StartOnDemandTask();
+            int nierr = UpdateDASequence();
             if (nierr != DEVICE_OK)
                 return nierr;
         }
@@ -589,9 +559,9 @@ int NIAnalogOutputPort::OnCustomWavePath(MM::PropertyBase* pProp, MM::ActionType
     {
         pProp->Get(customWavePath_);
 
-        if (gateOpen_ && !sequenceRunning_)
+        if (sequenceRunning_)
         {
-            int nierr = StartOnDemandTask();
+            int nierr = UpdateDASequence();
             if (nierr != DEVICE_OK)
                 return nierr;
         }
@@ -626,10 +596,30 @@ int NIAnalogOutputPort::OnOutputMode(MM::PropertyBase* pProp, MM::ActionType eAc
     }
     else if (eAct == MM::AfterSet)
     {
-        pProp->Get(outputMode_);
+        std::string newMode;
+        pProp->Get(newMode);
 
-        if (gateOpen_ && !sequenceRunning_)
-            StartOnDemandTask();
+        if (newMode == g_Wave && outputMode_ == g_Const)
+        {
+            int nierr = UpdateDASequence();
+            if (nierr != DEVICE_OK)
+                return nierr;
+            outputMode_ = newMode;
+        }
+        else if (newMode == g_Const && outputMode_ == g_Wave)
+        {
+            int nierr = StopDASequence();
+            if (nierr != DEVICE_OK)
+                return nierr;
+
+            outputMode_ = newMode;
+            if (gateOpen_)
+            {
+                nierr = StartOnDemandTask();
+                if (nierr != DEVICE_OK)
+                    return nierr;
+            }
+        }
     }
     return DEVICE_OK;
 }
@@ -766,42 +756,6 @@ int NIAnalogOutputPort::StartOnDemandTask()
        }
        LogMessage(("Wrote voltage with task autostart: " +
            boost::lexical_cast<std::string>(voltage) + " V").c_str(), true);
-   }
-   else if (outputMode_ == g_Wave)
-   {
-
-       std::vector<float64> data = GenerateWave();
-       float64 minimum = *std::min_element(data.begin(), data.end());
-       float64 maximum = *std::max_element(data.begin(), data.end());
-
-       nierr = DAQmxCreateAOVoltageChan(task_, niPort_.c_str(), NULL, minimum, maximum, DAQmx_Val_Volts, NULL);
-       if (nierr != 0)
-       {
-           LogMessage(GetNIDetailedErrorForMostRecentCall().c_str());
-           goto error;
-       }
-       LogMessage("Created AO voltage wave channel", true);
-
-       nierr = DAQmxCfgSampClkTiming(task_, NULL, sampleRate_, DAQmx_Val_Rising, DAQmx_Val_ContSamps, data.size());
-       if (nierr != 0)
-       {
-           LogMessage(GetNIDetailedErrorForMostRecentCall().c_str());
-           goto error;
-       }
-       LogMessage("Created AO voltage wave channel timing", true);
-
-       int32 amount_written = 0;
-       nierr = DAQmxWriteAnalogF64(task_, data.size(), true, DAQmx_Val_WaitInfinitely, DAQmx_Val_GroupByScanNumber, 
-           data.data(), &amount_written, NULL);
-       if (nierr != 0)
-       {
-           LogMessage(GetNIDetailedErrorForMostRecentCall().c_str());
-           goto error;
-       }
-       else if (amount_written != data.size())
-           return ERR_FAILED_TO_WRITE_ALL_SAMPLES;
-
-       LogMessage("Wrote AO voltage values", true);
    }
    
 

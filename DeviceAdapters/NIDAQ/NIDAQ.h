@@ -369,6 +369,7 @@ public:
 
    virtual int IsDASequenceable(bool& isSequenceable) const;
    virtual int GetDASequenceMaxLength(long& maxLength) const;
+   virtual int UpdateDASequence();
    virtual int StartDASequence();
    virtual int StopDASequence();
    virtual int ClearDASequence();
@@ -422,7 +423,6 @@ private:
 
    std::string waveMode_;
    float sampleRate_;
-   bool sync_;
 
    float frequency_;
    float amplitude_;
